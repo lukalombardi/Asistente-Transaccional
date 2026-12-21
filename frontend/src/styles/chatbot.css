@@ -177,6 +177,10 @@
 
 .ac-chat__burbuja--error { background: transparent; border: 1.5px solid var(--line-cream); color: var(--ink-muted); }
 
+/* Carga propuesta por el Agrobot: Confirmar / Cancelar debajo del resumen */
+.ac-chat__acciones { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); white-space: normal; }
+.ac-chat__acciones .ac-btn--outline { color: var(--ink); border-color: var(--ink); }
+
 /* El asistente está escribiendo */
 .ac-chat__espera { display: flex; gap: var(--space-1); padding: var(--space-3); }
 .ac-chat__espera i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-muted); animation: ac-chat-punto 1.2s ease-in-out infinite; }

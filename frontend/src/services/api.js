@@ -11,13 +11,15 @@ export class ApiError extends Error {
   }
 }
 
-const SIN_RESTRICCION_DE_ROL = ['/usuario/login', '/chat']
+// El login y el asistente los puede usar cualquier rol. Las cargas que confirma el Agrobot
+// (/chat/borradores/...) tampoco se frenan acá: el permiso lo decide el backend, que responde 403.
+const sinRestriccionDeRol = (url) => url === '/usuario/login' || url === '/chat' || url.startsWith('/chat/borradores/')
 
 const SIN_CONEXION = 'No se pudo conectar con el servidor. Revisá que el backend esté corriendo en el puerto 3000.'
 
 async function request(method, url, body) {
   // El login y el asistente son POST pero no modifican datos: los puede usar cualquier rol.
-  if (method !== 'GET' && !SIN_RESTRICCION_DE_ROL.includes(url) && !puedeModificar()) {
+  if (method !== 'GET' && !sinRestriccionDeRol(url) && !puedeModificar()) {
     throw new ApiError(403, 'Tu rol solo permite consultar información.', null)
   }
 

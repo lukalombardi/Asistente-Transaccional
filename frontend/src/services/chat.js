@@ -12,6 +12,8 @@ import { api } from './api.js'
  * @property {string} content
  * @property {string} createdAt  Fecha ISO 8601.
  * @property {boolean} [error]   true si es un aviso de error y no una respuesta.
+ * @property {{ id: string, resumen: string }} [borrador]  Carga propuesta por el Agrobot que espera Confirmar / Cancelar.
+ * @property {'pendiente' | 'enviando' | 'resuelto'} [estadoBorrador]
  */
 
 const MAX_HISTORIAL = 6
@@ -39,7 +41,25 @@ export const chatService = {
       .filter((m) => !m.error)
       .slice(-MAX_HISTORIAL)
       .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }))
-    const { reply } = await api.post('/chat', { message, history, route })
-    return crearMensaje('bot', reply)
+    const { reply, borrador } = await api.post('/chat', { message, history, route })
+    const mensaje = crearMensaje('bot', reply)
+    return borrador ? { ...mensaje, borrador, estadoBorrador: 'pendiente' } : mensaje
+  },
+
+  /**
+   * Confirma una carga propuesta. El backend la ejecuta con la API real y sus validaciones:
+   * si el sistema la rechaza (409, 403) llega como ApiError con el motivo ya redactado.
+   * @param {string} id
+   * @returns {Promise<string>}
+   */
+  confirmar: async (id) => {
+    const { reply } = await api.post(`/chat/borradores/${id}/confirmar`)
+    return reply
+  },
+
+  /** @param {string} id @returns {Promise<string>} */
+  cancelar: async (id) => {
+    const { reply } = await api.delete(`/chat/borradores/${id}`)
+    return reply
   },
 }

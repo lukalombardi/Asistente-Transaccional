@@ -1,6 +1,6 @@
 // Cliente mínimo de Groq (API compatible con OpenAI). La clave vive solo en el servidor: GROQ_API_KEY.
 
-const URL_GROQ = 'https://api.groq.com/openai/v1/chat/completions'
+const URL_GROQ = process.env.GROQ_URL ?? 'https://api.groq.com/openai/v1/chat/completions'
 const ESPERA_MS = 20_000
 
 export const MODELO_RESPUESTA = process.env.GROQ_MODELO_RESPUESTA ?? 'openai/gpt-oss-120b'
@@ -10,6 +10,17 @@ export interface Mensaje {
   role: 'system' | 'user' | 'assistant'
   content: string
 }
+
+// Una herramienta que el modelo puede pedir (tool calling). El modelo solo PROPONE la llamada
+// con sus argumentos: quien la ejecuta, y si la ejecuta, es nuestro código.
+export interface Herramienta {
+  type: 'function'
+  function: { name: string; description: string; parameters: object }
+}
+
+export type Propuesta =
+  | { tipo: 'texto'; texto: string }
+  | { tipo: 'llamada'; nombre: string; argumentos: Record<string, unknown> }
 
 export class GroqError extends Error {
   status: number
@@ -23,11 +34,38 @@ export const groqConfigurado = () => Boolean(process.env.GROQ_API_KEY)
 
 interface Opciones {
   esquema?: object
+  herramientas?: Herramienta[]
   razonamiento?: 'low' | 'medium'
 }
 
 export async function pedirAGroq(modelo: string, messages: Mensaje[], maxTokens: number, opciones: Opciones = {}): Promise<string> {
-  const { esquema, razonamiento = 'low' } = opciones
+  const mensaje = await llamarGroq(modelo, messages, maxTokens, opciones)
+  const contenido = mensaje?.content
+  if (typeof contenido !== 'string' || !contenido.trim()) throw new GroqError(502, 'respuesta vacía')
+  return contenido.trim()
+}
+
+// Le ofrece herramientas al modelo. Devuelve su texto (por ejemplo, una repregunta)
+// o la llamada que propone, con los argumentos ya parseados.
+export async function proponerConHerramientas(modelo: string, messages: Mensaje[], herramientas: Herramienta[]): Promise<Propuesta> {
+  const mensaje = await llamarGroq(modelo, messages, 1200, { herramientas })
+  const llamada = mensaje?.tool_calls?.[0]?.function
+  if (llamada?.name) {
+    let argumentos: Record<string, unknown>
+    try {
+      argumentos = JSON.parse(llamada.arguments || '{}')
+    } catch {
+      throw new GroqError(502, 'argumentos inválidos')
+    }
+    return { tipo: 'llamada', nombre: llamada.name, argumentos }
+  }
+  const texto = mensaje?.content
+  if (typeof texto !== 'string' || !texto.trim()) throw new GroqError(502, 'respuesta vacía')
+  return { tipo: 'texto', texto: texto.trim() }
+}
+
+async function llamarGroq(modelo: string, messages: Mensaje[], maxTokens: number, opciones: Opciones): Promise<any> {
+  const { esquema, herramientas, razonamiento = 'low' } = opciones
   let respuesta: Response
   let datos: any
   try {
@@ -42,6 +80,7 @@ export async function pedirAGroq(modelo: string, messages: Mensaje[], maxTokens:
         reasoning_effort: razonamiento,
         include_reasoning: false,
         ...(esquema && { response_format: { type: 'json_schema', json_schema: { name: 'salida', strict: true, schema: esquema } } }),
+        ...(herramientas && { tools: herramientas, tool_choice: 'auto' }),
       }),
       signal: AbortSignal.timeout(ESPERA_MS),
     })
@@ -52,7 +91,5 @@ export async function pedirAGroq(modelo: string, messages: Mensaje[], maxTokens:
 
   if (!respuesta.ok) throw new GroqError(respuesta.status, String(datos?.error?.message ?? respuesta.status))
 
-  const contenido = datos?.choices?.[0]?.message?.content
-  if (typeof contenido !== 'string' || !contenido.trim()) throw new GroqError(502, 'respuesta vacía')
-  return contenido.trim()
+  return datos?.choices?.[0]?.message
 }
