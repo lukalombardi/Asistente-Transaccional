@@ -2,6 +2,7 @@ import { MikroORM  } from '@mikro-orm/postgresql'
 import { SqlHighlighter } from '@mikro-orm/sql-highlighter'
 import 'dotenv/config';
 import { BaseEntity } from './baseEntity.entity.js'
+import { AccionAgrobot } from '../../agrobot/accionAgrobot.entity.js'
 import { Campania } from '../../campania/campania.entity.js'
 import { Cosecha } from '../../cosecha/cosecha.entity.js'
 import { CostoPercance } from '../../costoPercance/costoPercance.entity.js'
@@ -21,6 +22,7 @@ export const orm = await MikroORM.init({
   // Al crear una entity nueva hay que agregarla acá.
   entities: [
     BaseEntity,
+    AccionAgrobot,
     Campania,
     Cosecha,
     CostoPercance,

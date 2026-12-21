@@ -24,7 +24,7 @@ import { Insumo } from '../src/insumo/insumo.entity.js'
 import { DetalleMantenimiento } from '../src/detalleMantenimiento/detalleMantenimiento.entity.js'
 
 const PASSWORD = 'prueba123'
-const fecha = (iso: string) => new Date(`${iso}T12:00:00`)
+const fecha = (iso: string) => iso // las columnas date de MikroORM 7 se manejan como texto yyyy-MM-dd
 
 async function main() {
   // Crea o ajusta las tablas igual que el backend al arrancar.

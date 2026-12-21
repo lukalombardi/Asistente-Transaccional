@@ -1,4 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+// Evento que avisa que los datos cambiaron fuera de la pantalla (por ejemplo, una carga
+// confirmada en el chat del Agrobot). Todas las pantallas que usan useFetch se recargan solas.
+export const DATOS_CAMBIADOS = 'agrocontrol:datos-cambiados'
+export const avisarDatosCambiados = () => window.dispatchEvent(new Event(DATOS_CAMBIADOS))
 
 // Ejecuta una función de servicio y expone { data, loading, error, recargar }.
 // `fetcher` es una función que devuelve una promesa (ej.: lotesService.listar).
@@ -8,6 +13,7 @@ export function useFetch(fetcher, deps = []) {
   const [loading, setLoading] = useState(Boolean(fetcher))
   const [error, setError] = useState(null)
   const [version, setVersion] = useState(0)
+  const silencioso = useRef(false) // recarga por aviso externo: sin estado de carga, para que la tabla no parpadee
 
   useEffect(() => {
     if (!fetcher) {
@@ -18,7 +24,8 @@ export function useFetch(fetcher, deps = []) {
     }
 
     let cancelado = false
-    setLoading(true)
+    if (!silencioso.current) setLoading(true)
+    silencioso.current = false
     setError(null)
 
     fetcher()
@@ -40,6 +47,15 @@ export function useFetch(fetcher, deps = []) {
   }, [...deps, version])
 
   const recargar = useCallback(() => setVersion((v) => v + 1), [])
+
+  useEffect(() => {
+    const alCambiar = () => {
+      silencioso.current = true
+      setVersion((v) => v + 1)
+    }
+    window.addEventListener(DATOS_CAMBIADOS, alCambiar)
+    return () => window.removeEventListener(DATOS_CAMBIADOS, alCambiar)
+  }, [])
 
   return { data, loading, error, recargar }
 }

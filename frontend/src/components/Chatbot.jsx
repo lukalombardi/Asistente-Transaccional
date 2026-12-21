@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { usePrefiereMenosMovimiento } from '../hooks/useMovimiento.js'
 import { useLocation } from 'react-router-dom'
 import { chatService, crearMensaje } from '../services/chat.js'
+import { avisarDatosCambiados } from '../hooks/useFetch.js'
 import AgrobotFab from './AgrobotFab.jsx'
 
 // Ficha: components/Chatbot.md
@@ -103,6 +104,29 @@ export default function Chatbot() {
     }
   }
 
+  // Confirmar o Cancelar una carga propuesta. El borrador se resuelve una sola vez.
+  async function resolverBorrador(mensaje, confirma) {
+    const marcar = (estadoBorrador) =>
+      setMensajes((actuales) => actuales.map((m) => (m.id === mensaje.id ? { ...m, estadoBorrador } : m)))
+    marcar('enviando')
+    setEsperando(true)
+    try {
+      const respuesta = confirma
+        ? await chatService.confirmar(mensaje.borrador.id)
+        : await chatService.cancelar(mensaje.borrador.id)
+      setMensajes((actuales) => [...actuales, crearMensaje('bot', respuesta)])
+      // Se cargó: la pantalla abierta (labores, stock...) se actualiza sin recargar la página.
+      if (confirma) avisarDatosCambiados()
+    } catch (err) {
+      const aviso = err instanceof Error && err.message ? err.message : 'No pude completar la carga. Probá de nuevo.'
+      setMensajes((actuales) => [...actuales, { ...crearMensaje('bot', aviso), error: err?.status !== 409 && err?.status !== 403 }])
+    } finally {
+      marcar('resuelto')
+      setEsperando(false)
+      input.current?.focus()
+    }
+  }
+
   function alTeclearInput(e) {
     // Enter envía, Shift+Enter hace salto de línea (y no cortamos la composición de acentos del IME)
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) enviar(e)
@@ -138,7 +162,7 @@ export default function Chatbot() {
         <ol ref={lista} className="ac-chat__mensajes" aria-live="polite" aria-label="Mensajes">
           {mensajes.length === 0 && (
             <li className="ac-chat__vacio">
-              Preguntame cómo usar AgroControl o consultame tus datos: lotes, campañas, stock, labores o rinde.
+              Preguntame cómo usar AgroControl, consultame tus datos o pedime que cargue una labor, por ejemplo: "mañana fumigá el lote 5".
             </li>
           )}
           {mensajes.map((mensaje) => (
@@ -147,6 +171,26 @@ export default function Chatbot() {
               className={`ac-chat__burbuja ac-chat__burbuja--${mensaje.role}${mensaje.error ? ' ac-chat__burbuja--error' : ''}`}
             >
               {mensaje.content}
+              {mensaje.borrador && mensaje.estadoBorrador !== 'resuelto' && (
+                <div className="ac-chat__acciones">
+                  <button
+                    type="button"
+                    className="ac-btn ac-btn--primary ac-btn--chico"
+                    disabled={mensaje.estadoBorrador === 'enviando'}
+                    onClick={() => resolverBorrador(mensaje, true)}
+                  >
+                    Confirmar carga
+                  </button>
+                  <button
+                    type="button"
+                    className="ac-btn ac-btn--outline ac-btn--chico"
+                    disabled={mensaje.estadoBorrador === 'enviando'}
+                    onClick={() => resolverBorrador(mensaje, false)}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              )}
             </li>
           ))}
           {esperando && (

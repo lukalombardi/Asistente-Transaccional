@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
 import { responder, type Turno } from './chat.service.js'
+import { cancelar, confirmar } from '../agrobot/agrobot.service.js'
 import { GroqError, groqConfigurado } from './groq.js'
 
 const MAX_MENSAJE = 500
@@ -21,7 +22,8 @@ function superaLimite(usuarioId: number) {
 const esTurno = (t: any): t is Turno => (t?.role === 'user' || t?.role === 'assistant') && typeof t.content === 'string'
 
 export class ChatController {
-  // POST /api/chat  { message, history?: [{ role: 'user' | 'assistant', content }], route?: pantalla actual }  ->  { reply }
+  // POST /api/chat  { message, history?: [{ role: 'user' | 'assistant', content }], route?: pantalla actual }
+  //   ->  { reply, borrador?: { id, resumen } }   (borrador: una carga propuesta que espera confirmación)
   // La conversación no se guarda: el front manda los últimos turnos para dar contexto.
   async enviar(req: Request, res: Response) {
     try {
@@ -50,8 +52,8 @@ export class ChatController {
         .slice(-MAX_HISTORIAL)
         .map((t) => ({ role: t.role, content: t.content.slice(0, MAX_TURNO) }))
 
-      const reply = await responder(message.trim(), historial, usuario.roleId, typeof route === 'string' ? route : null)
-      return res.status(200).json({ reply })
+      const respuesta = await responder(message.trim(), historial, usuario.id, usuario.roleId, typeof route === 'string' ? route : null)
+      return res.status(200).json(respuesta)
     } catch (error) {
       console.error(error)
       if (error instanceof GroqError && error.status === 429) {
@@ -59,5 +61,26 @@ export class ChatController {
       }
       return res.status(502).json({ message: 'El asistente no pudo responder. Probá de nuevo.' })
     }
+  }
+
+  // POST /api/chat/borradores/:id/confirmar  ->  { reply }
+  // Ejecuta el borrador con la API real y el token de quien confirma. El status es el de la API
+  // (201, 409, 403...) para que el front sepa si se cargó; el texto ya viene listo para mostrar.
+  async confirmar(req: Request, res: Response) {
+    try {
+      const usuario = res.locals.authenticatedUser
+      const { estado, reply } = await confirmar(String(req.params.id), usuario.id, req.headers.authorization ?? '')
+      return res.status(estado >= 200 && estado < 300 ? 200 : estado).json({ reply, message: reply })
+    } catch (error) {
+      console.error(error)
+      return res.status(500).json({ message: 'No pude confirmar la carga. Probá de nuevo.' })
+    }
+  }
+
+  // DELETE /api/chat/borradores/:id
+  async cancelar(req: Request, res: Response) {
+    const usuario = res.locals.authenticatedUser
+    const habia = cancelar(String(req.params.id), usuario.id)
+    return res.status(200).json({ reply: habia ? 'Listo, no cargué nada.' : 'Ese borrador ya no estaba disponible.' })
   }
 }

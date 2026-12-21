@@ -48,3 +48,12 @@ Usuarios `admin@prueba.com`, `ingeniero@prueba.com` y `productor@prueba.com`, co
 | 2 | Libre | No aparece entre los lotes sembrados |
 
 La labor "Rastreo" está inactiva (409). Con el usuario Productor cualquier carga da 403.
+
+## Cómo funciona el Agrobot transaccional
+
+1. `POST /api/chat`: el verificador clasifica el mensaje. Si es una orden de carga (`accion: registrarLabor`), pasa a la capa de acciones (`backend/src/agrobot/`).
+2. El modelo recibe la herramienta `registrarLabor` (tool calling). Si le falta lote, labor o fecha, repregunta. Si tiene todo, propone la llamada.
+3. `registrarLabor.resolver` traduce lote, labor e insumos a ids. No valida reglas de negocio.
+4. Se guarda un borrador en el servidor y el chat muestra el resumen con **Confirmar carga** y **Cancelar**.
+5. `POST /api/chat/borradores/:id/confirmar` llama a `POST /api/mantenimientos` con el token del usuario: mismas validaciones y permisos que la app. El borrador se usa una sola vez y vence a los 15 minutos.
+6. Cada confirmación queda en la tabla `accion_agrobot` (auditoría).
