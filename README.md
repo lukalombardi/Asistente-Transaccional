@@ -57,3 +57,9 @@ La labor "Rastreo" está inactiva (409). Con el usuario Productor cualquier carg
 4. Se guarda un borrador en el servidor y el chat muestra el resumen con **Confirmar carga** y **Cancelar**.
 5. `POST /api/chat/borradores/:id/confirmar` llama a `POST /api/mantenimientos` con el token del usuario: mismas validaciones y permisos que la app. El borrador se usa una sola vez y vence a los 15 minutos.
 6. Cada confirmación queda en la tabla `accion_agrobot` (auditoría).
+
+## Modos y audio
+
+- **Modo asistente** (por defecto): solo consulta. Al modelo no se le ofrece ninguna herramienta; si se pide una carga, responde que hay que activar el modo transaccional.
+- **Modo transaccional**: botón en el chat (deshabilitado para Productor). Todo mensaje pasa por la capa de acciones y puede terminar en un borrador para confirmar. El modo es una elección del usuario, no un permiso: el backend sigue validando token, rol y reglas.
+- **Audio**: el micrófono graba (MediaRecorder), `POST /api/chat/audio` lo transcribe con Whisper en Groq (`whisper-large-v3-turbo`, español, con los nombres de labores e insumos como vocabulario) y el texto vuelve al cuadro para revisarlo antes de enviarlo.

@@ -14,6 +14,7 @@ import { api } from './api.js'
  * @property {boolean} [error]   true si es un aviso de error y no una respuesta.
  * @property {{ id: string, resumen: string }} [borrador]  Carga propuesta por el Agrobot que espera Confirmar / Cancelar.
  * @property {'pendiente' | 'enviando' | 'resuelto'} [estadoBorrador]
+ * @property {'asistente' | 'transaccional'} [modo]  Conversación a la que pertenece (cada modo tiene la suya).
  */
 
 const MAX_HISTORIAL = 6
@@ -34,14 +35,15 @@ export const chatService = {
    * @param {string} message
    * @param {ChatMessage[]} [previos]  Conversación anterior al mensaje.
    * @param {string} [route]  Ruta de la pantalla actual, para que entienda "acá".
+   * @param {'asistente' | 'transaccional'} [mode]  Solo en modo transaccional el Agrobot puede proponer cargas.
    * @returns {Promise<ChatMessage>}
    */
-  sendMessage: async (message, previos = [], route) => {
+  sendMessage: async (message, previos = [], route, mode = 'asistente') => {
     const history = previos
       .filter((m) => !m.error)
       .slice(-MAX_HISTORIAL)
       .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }))
-    const { reply, borrador } = await api.post('/chat', { message, history, route })
+    const { reply, borrador } = await api.post('/chat', { message, history, route, mode })
     const mensaje = crearMensaje('bot', reply)
     return borrador ? { ...mensaje, borrador, estadoBorrador: 'pendiente' } : mensaje
   },
@@ -55,6 +57,17 @@ export const chatService = {
   confirmar: async (id) => {
     const { reply } = await api.post(`/chat/borradores/${id}/confirmar`)
     return reply
+  },
+
+  /**
+   * Pasa un audio grabado a texto (Whisper, en el backend). No lo envía: el texto vuelve
+   * al cuadro de mensaje para que el usuario lo revise.
+   * @param {Blob} audio
+   * @returns {Promise<string>}
+   */
+  transcribir: async (audio) => {
+    const { texto } = await api.postArchivo('/chat/audio', audio)
+    return texto
   },
 
   /** @param {string} id @returns {Promise<string>} */
