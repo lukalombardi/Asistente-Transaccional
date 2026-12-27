@@ -4,6 +4,9 @@ const URL_GROQ = process.env.GROQ_URL ?? 'https://api.groq.com/openai/v1/chat/co
 const ESPERA_MS = 20_000
 
 export const MODELO_RESPUESTA = process.env.GROQ_MODELO_RESPUESTA ?? 'openai/gpt-oss-120b'
+export const MODELO_AUDIO = process.env.GROQ_MODELO_AUDIO ?? 'whisper-large-v3-turbo'
+const URL_AUDIO = process.env.GROQ_AUDIO_URL ?? 'https://api.groq.com/openai/v1/audio/transcriptions'
+
 export const MODELO_VERIFICACION = process.env.GROQ_MODELO_VERIFICACION ?? 'openai/gpt-oss-20b'
 
 export interface Mensaje {
@@ -92,4 +95,34 @@ async function llamarGroq(modelo: string, messages: Mensaje[], maxTokens: number
   if (!respuesta.ok) throw new GroqError(respuesta.status, String(datos?.error?.message ?? respuesta.status))
 
   return datos?.choices?.[0]?.message
+}
+
+// Speech to text (Whisper). Recibe el audio grabado y devuelve el texto.
+// `vocabulario` va como prompt de Whisper: no son instrucciones, es contexto que mejora el
+// reconocimiento de palabras propias del sistema (nombres de labores, insumos, "lote").
+export async function transcribir(audio: Buffer, tipo: string, vocabulario: string): Promise<string> {
+  const extension = tipo.includes('ogg') ? 'ogg' : tipo.includes('mp4') || tipo.includes('m4a') ? 'm4a' : tipo.includes('wav') ? 'wav' : 'webm'
+  const formulario = new FormData()
+  formulario.append('file', new Blob([new Uint8Array(audio)], { type: tipo }), `mensaje.${extension}`)
+  formulario.append('model', MODELO_AUDIO)
+  formulario.append('language', 'es')
+  formulario.append('temperature', '0')
+  formulario.append('response_format', 'json')
+  if (vocabulario) formulario.append('prompt', vocabulario.slice(0, 600))
+
+  let respuesta: Response
+  let datos: any
+  try {
+    respuesta = await fetch(URL_AUDIO, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+      body: formulario,
+      signal: AbortSignal.timeout(ESPERA_MS),
+    })
+    datos = await respuesta.json()
+  } catch (error) {
+    throw new GroqError(0, error instanceof Error ? error.message : 'sin conexión')
+  }
+  if (!respuesta.ok) throw new GroqError(respuesta.status, String(datos?.error?.message ?? respuesta.status))
+  return typeof datos?.text === 'string' ? datos.text.trim() : ''
 }

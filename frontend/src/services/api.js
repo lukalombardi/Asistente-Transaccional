@@ -13,11 +13,12 @@ export class ApiError extends Error {
 
 // El login y el asistente los puede usar cualquier rol. Las cargas que confirma el Agrobot
 // (/chat/borradores/...) tampoco se frenan acá: el permiso lo decide el backend, que responde 403.
-const sinRestriccionDeRol = (url) => url === '/usuario/login' || url === '/chat' || url.startsWith('/chat/borradores/')
+const sinRestriccionDeRol = (url) => url === '/usuario/login' || url === '/chat' || url === '/chat/audio' || url.startsWith('/chat/borradores/')
 
 const SIN_CONEXION = 'No se pudo conectar con el servidor. Revisá que el backend esté corriendo en el puerto 3000.'
 
-async function request(method, url, body) {
+// `crudo`: el body se manda tal cual (por ejemplo, un audio) en vez de convertirlo a JSON.
+async function request(method, url, body, crudo = false) {
   // El login y el asistente son POST pero no modifican datos: los puede usar cualquier rol.
   if (method !== 'GET' && !sinRestriccionDeRol(url) && !puedeModificar()) {
     throw new ApiError(403, 'Tu rol solo permite consultar información.', null)
@@ -26,14 +27,14 @@ async function request(method, url, body) {
   let respuesta
   const token = obtenerToken()
   const headers = {}
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (body !== undefined) headers['Content-Type'] = crudo ? body.type || 'application/octet-stream' : 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
 
   try {
     respuesta = await fetch(`/api${url}`, {
       method,
       headers: Object.keys(headers).length > 0 ? headers : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body === undefined ? undefined : crudo ? body : JSON.stringify(body),
     })
   } catch {
     throw new ApiError(0, SIN_CONEXION, null)
@@ -63,6 +64,7 @@ async function request(method, url, body) {
 export const api = {
   get: (url) => request('GET', url),
   post: (url, body) => request('POST', url, body),
+  postArchivo: (url, archivo) => request('POST', url, archivo, true),
   put: (url, body) => request('PUT', url, body),
   patch: (url, body) => request('PATCH', url, body),
   delete: (url) => request('DELETE', url),

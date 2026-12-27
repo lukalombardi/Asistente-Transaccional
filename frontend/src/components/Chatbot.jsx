@@ -3,6 +3,8 @@ import { usePrefiereMenosMovimiento } from '../hooks/useMovimiento.js'
 import { useLocation } from 'react-router-dom'
 import { chatService, crearMensaje } from '../services/chat.js'
 import { avisarDatosCambiados } from '../hooks/useFetch.js'
+import { grabacionDisponible, useGrabadora } from '../hooks/useGrabadora.js'
+import { puedeModificar } from '../services/auth.js'
 import AgrobotFab from './AgrobotFab.jsx'
 
 // Ficha: components/Chatbot.md
@@ -24,6 +26,27 @@ export default function Chatbot() {
   const [texto, setTexto] = useState('')
   const [reaccion, setReaccion] = useState(0)
   const [esperando, setEsperando] = useState(false)
+  const [anotacion, setAnotacion] = useState(0) // el robot anota cuando llega un borrador
+  const [confirmacion, setConfirmacion] = useState(0) // y muestra un tilde cuando se confirma
+  // Modo asistente: solo consulta. Modo transaccional: puede proponer cargas (siempre con confirmación).
+  // Arranca siempre en asistente: cargar es una decisión explícita del usuario.
+  const [modo, setModo] = useState(/** @type {'asistente' | 'transaccional'} */ ('asistente'))
+  const transaccional = modo === 'transaccional'
+  const puedeCargar = puedeModificar()
+  // Cada modo tiene su propia conversación: los mensajes se guardan con su modo y solo se ven
+  // (y se mandan como historial) los del modo activo. Al volver al otro modo, reaparecen.
+  const visibles = mensajes.filter((m) => m.modo === modo)
+  const grabadora = useGrabadora(async (audio) => {
+    try {
+      const transcripto = await chatService.transcribir(audio)
+      // El texto va al cuadro, no se envía solo: el usuario lo revisa (un número de lote mal entendido se corrige acá).
+      setTexto((actual) => (actual.trim() ? `${actual.trim()} ${transcripto}` : transcripto).slice(0, MAX_MENSAJE))
+      input.current?.focus()
+    } catch (err) {
+      const aviso = err instanceof Error && err.message ? err.message : 'No pude pasar el audio a texto.'
+      setMensajes((actuales) => [...actuales, { ...crearMensaje('bot', aviso), error: true, modo }])
+    }
+  })
   const reducido = usePrefiereMenosMovimiento()
   const altoTeclado = useAltoTeclado(abierto)
 
@@ -68,10 +91,11 @@ export default function Chatbot() {
     if (!el) return
     // Una respuesta larga se muestra desde su comienzo; lo demás baja hasta el final.
     const ultima = el.lastElementChild
-    const desdeElComienzo = !esperando && mensajes.at(-1)?.role === 'bot' && ultima
+    const desdeElComienzo = !esperando && visibles.at(-1)?.role === 'bot' && ultima
     const top = desdeElComienzo ? ultima.offsetTop - el.offsetTop - MARGEN_SCROLL : el.scrollHeight
     el.scrollTo({ top, behavior: reducido ? 'auto' : 'smooth' })
-  }, [mensajes, esperando, reducido])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mensajes, modo, esperando, reducido])
 
   // El textarea crece con el texto hasta MAX_ALTO_INPUT
   useEffect(() => {
@@ -86,19 +110,20 @@ export default function Chatbot() {
     const contenido = texto.trim()
     if (!contenido || esperando) return
 
-    const previos = mensajes
-    setMensajes((actuales) => [...actuales, crearMensaje('user', contenido)])
+    const previos = visibles // el historial que ve el Agrobot es solo el de este modo
+    setMensajes((actuales) => [...actuales, { ...crearMensaje('user', contenido), modo }])
     setTexto('')
     setReaccion((n) => n + 1)
     setEsperando(true)
     input.current?.focus()
 
     try {
-      const respuesta = await chatService.sendMessage(contenido, previos, pathname)
-      setMensajes((actuales) => [...actuales, respuesta])
+      const respuesta = await chatService.sendMessage(contenido, previos, pathname, modo)
+      setMensajes((actuales) => [...actuales, { ...respuesta, modo }])
+      if (respuesta.borrador) setAnotacion((n) => n + 1)
     } catch (err) {
       const aviso = err instanceof Error && err.message ? err.message : 'El asistente no pudo responder. Probá de nuevo.'
-      setMensajes((actuales) => [...actuales, { ...crearMensaje('bot', aviso), error: true }])
+      setMensajes((actuales) => [...actuales, { ...crearMensaje('bot', aviso), error: true, modo }])
     } finally {
       setEsperando(false)
     }
@@ -114,12 +139,15 @@ export default function Chatbot() {
       const respuesta = confirma
         ? await chatService.confirmar(mensaje.borrador.id)
         : await chatService.cancelar(mensaje.borrador.id)
-      setMensajes((actuales) => [...actuales, crearMensaje('bot', respuesta)])
+      setMensajes((actuales) => [...actuales, { ...crearMensaje('bot', respuesta), modo: mensaje.modo }])
       // Se cargó: la pantalla abierta (labores, stock...) se actualiza sin recargar la página.
-      if (confirma) avisarDatosCambiados()
+      if (confirma) {
+        avisarDatosCambiados()
+        setConfirmacion((n) => n + 1)
+      }
     } catch (err) {
       const aviso = err instanceof Error && err.message ? err.message : 'No pude completar la carga. Probá de nuevo.'
-      setMensajes((actuales) => [...actuales, { ...crearMensaje('bot', aviso), error: err?.status !== 409 && err?.status !== 403 }])
+      setMensajes((actuales) => [...actuales, { ...crearMensaje('bot', aviso), error: err?.status !== 409 && err?.status !== 403, modo: mensaje.modo }])
     } finally {
       marcar('resuelto')
       setEsperando(false)
@@ -132,13 +160,13 @@ export default function Chatbot() {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) enviar(e)
   }
 
-  const bloqueado = texto.trim() === '' || esperando
+  const bloqueado = texto.trim() === '' || esperando || grabadora.estado !== 'libre'
 
   return (
     <div className="ac-chat" style={{ '--ac-chat-teclado': `${altoTeclado}px` }}>
       <section
         id={idPanel}
-        className={`ac-chat__panel${abierto ? ' ac-chat__panel--abierto' : ''}`}
+        className={`ac-chat__panel${abierto ? ' ac-chat__panel--abierto' : ''}${transaccional ? ' ac-chat__panel--transaccional' : ''}`}
         role="dialog"
         aria-labelledby={idTitulo}
         aria-hidden={!abierto}
@@ -147,11 +175,18 @@ export default function Chatbot() {
         <header className="ac-chat__escenario">
           {yaAbierto && (
             <Suspense fallback={<div className="ac-chat__canvas ac-chat__canvas--cargando" aria-hidden="true" />}>
-              <RobotAgro activo={abierto} reaccion={reaccion} reducido={reducido} />
+              <RobotAgro
+                activo={abierto}
+                reaccion={reaccion}
+                reducido={reducido}
+                transaccional={transaccional}
+                anotacion={anotacion}
+                confirmacion={confirmacion}
+              />
             </Suspense>
           )}
           <div className="ac-chat__titulo">
-            <span className="ac-eyebrow">Asistente</span>
+            <span className="ac-eyebrow">{transaccional ? 'Modo transaccional' : 'Asistente'}</span>
             <h2 id={idTitulo} className="ac-display">Agrobot</h2>
           </div>
           <button type="button" className="ac-chat__cerrar" aria-label="Cerrar chat" onClick={cerrar}>
@@ -160,12 +195,14 @@ export default function Chatbot() {
         </header>
 
         <ol ref={lista} className="ac-chat__mensajes" aria-live="polite" aria-label="Mensajes">
-          {mensajes.length === 0 && (
+          {visibles.length === 0 && (
             <li className="ac-chat__vacio">
-              Preguntame cómo usar AgroControl, consultame tus datos o pedime que cargue una labor, por ejemplo: "mañana fumigá el lote 5".
+              {transaccional
+                ? 'Decime qué cargar: una labor ("mañana fumigá el lote 5 con 10 de glifosato"), una compra ("compré 50 de urea") o un insumo o semilla nuevo. Antes de cargar te muestro un resumen para confirmar.'
+                : 'Preguntame cómo usar AgroControl o consultame tus datos: lotes, campañas, stock, labores o rinde.'}
             </li>
           )}
-          {mensajes.map((mensaje) => (
+          {visibles.map((mensaje) => (
             <li
               key={mensaje.id}
               className={`ac-chat__burbuja ac-chat__burbuja--${mensaje.role}${mensaje.error ? ' ac-chat__burbuja--error' : ''}`}
@@ -203,6 +240,42 @@ export default function Chatbot() {
           )}
         </ol>
 
+        <div className="ac-chat__modos">
+          {/* Interruptor deslizante: un solo botón (role="switch") que alterna entre los dos modos. */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={transaccional}
+            aria-label="Modo transaccional"
+            className={`ac-chat__switch${transaccional ? ' ac-chat__switch--on' : ''}`}
+            disabled={!puedeCargar}
+            title={
+              !puedeCargar
+                ? 'Tu rol solo permite consultar'
+                : transaccional
+                  ? 'Volver al modo asistente (solo consultas)'
+                  : 'Pasar al modo transaccional: el Agrobot puede cargar labores, siempre con tu confirmación'
+            }
+            onClick={() => setModo(transaccional ? 'asistente' : 'transaccional')}
+          >
+            <span className="ac-chat__switch-perilla" aria-hidden="true" />
+            <span className="ac-chat__switch-icono ac-chat__switch-icono--asistente" aria-hidden="true">
+              <IconoConversacion />
+            </span>
+            <span className="ac-chat__switch-icono ac-chat__switch-icono--transaccional" aria-hidden="true">
+              <IconoLibreta />
+            </span>
+          </button>
+          <span className="ac-chat__modo-texto" aria-hidden="true">
+            {transaccional ? 'Transaccional' : 'Asistente'}
+          </span>
+        </div>
+        {grabadora.error && (
+          <p className="ac-chat__aviso" role="alert">
+            {grabadora.error}
+          </p>
+        )}
+
         <form className="ac-chat__form" onSubmit={enviar}>
           <label className="ac-oculto" htmlFor={`${idPanel}-input`}>
             Mensaje
@@ -213,11 +286,31 @@ export default function Chatbot() {
             className="ac-input ac-chat__input"
             rows={1}
             maxLength={MAX_MENSAJE}
-            placeholder="Escribí un mensaje…"
+            placeholder={
+              grabadora.estado === 'grabando'
+                ? `Grabando… ${grabadora.segundos}s`
+                : grabadora.estado === 'procesando'
+                  ? 'Pasando el audio a texto…'
+                  : transaccional
+                    ? 'Decime qué cargar…'
+                    : 'Escribí un mensaje…'
+            }
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
             onKeyDown={alTeclearInput}
           />
+          {grabacionDisponible() && (
+            <button
+              type="button"
+              className={`ac-chat__microfono${grabadora.estado === 'grabando' ? ' ac-chat__microfono--grabando' : ''}`}
+              aria-label={grabadora.estado === 'grabando' ? 'Terminar de grabar' : 'Grabar un mensaje de voz'}
+              aria-pressed={grabadora.estado === 'grabando'}
+              disabled={esperando || grabadora.estado === 'procesando'}
+              onClick={grabadora.estado === 'grabando' ? grabadora.detener : grabadora.empezar}
+            >
+              <IconoMicrofono />
+            </button>
+          )}
           <button type="submit" className="ac-chat__enviar" aria-label="Enviar mensaje" disabled={bloqueado}>
             <IconoEnviar />
           </button>
@@ -253,6 +346,35 @@ function IconoCerrar() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
       <path d="M6 6l12 12M18 6 6 18" />
+    </svg>
+  )
+}
+
+// Modo asistente: dos burbujas de conversación.
+function IconoConversacion() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 3.5H6a3 3 0 0 0-3 3v4a3 3 0 0 0 3 3v3l3.5-3H14a3 3 0 0 0 3-3v-4a3 3 0 0 0-3-3Z" />
+      <path d="M20 9.2a2.8 2.8 0 0 1 1.2 2.3V15a3 3 0 0 1-3 3v3l-3.5-3H12" />
+    </svg>
+  )
+}
+
+// Modo transaccional: libreta de tareas, a juego con el portapapeles del robot.
+function IconoLibreta() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4.5" y="4.5" width="15" height="16.5" rx="2.5" />
+      <path d="M9 2.5v4M15 2.5v4M8.5 11.8l2.2 2.2 4.6-4.6M8.5 17.3h7" />
+    </svg>
+  )
+}
+
+function IconoMicrofono() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
     </svg>
   )
 }

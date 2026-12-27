@@ -3,15 +3,12 @@ import { Lote } from '../lote/lote.entity.js'
 import { LoteSemillaCampania } from '../loteSemillaCampania/loteSemillaCampania.entity.js'
 import { LaborMantenimiento } from '../laborMantenimiento/laborMantenimiento.entity.js'
 import { Insumo } from '../insumo/insumo.entity.js'
+import { normalizar, pesos, type Resolucion } from './accion.js'
 import type { Herramienta } from '../chat/groq.js'
 
-// Acción "registrar labor". Tiene tres partes:
-//   1. herramienta: lo que ve el modelo (nombre, descripción y datos obligatorios).
-//   2. contexto: los nombres válidos del catálogo, para que el modelo hable con esos nombres.
-//   3. resolver: traduce lo que propuso el modelo ("lote 5", "Fumigación") a los ids que
-//      espera la API real. NO valida reglas de negocio: eso lo hace POST /api/mantenimientos.
-
-export const ENDPOINT = '/api/mantenimientos'
+// Acción "registrar labor" (forma común en accion.ts). El resolver traduce lo que propuso
+// el modelo ("lote 5", "Fumigación") a los ids que espera POST /api/mantenimientos, que es
+// quien valida las reglas de negocio.
 
 export const herramienta: Herramienta = {
   type: 'function',
@@ -43,29 +40,10 @@ export const herramienta: Herramienta = {
   },
 }
 
-export async function contexto() {
-  const em = orm.em.fork()
-  const [lotes, labores, insumos] = await Promise.all([
-    em.find(Lote, {}, { orderBy: { nroLote: 'asc' } }),
-    em.find(LaborMantenimiento, {}, { orderBy: { descripcion: 'asc' } }),
-    em.find(Insumo, {}, { orderBy: { nombre: 'asc' } }),
-  ])
-  return [
-    `Lotes: ${lotes.map((l) => l.nroLote).join(', ') || '(ninguno)'}`,
-    `Labores del catálogo: ${labores.map((l) => l.descripcion).join(', ') || '(ninguna)'}`,
-    `Insumos: ${insumos.map((i) => i.nombre).join(', ') || '(ninguno)'}`,
-  ].join('\n')
-}
-
-// Compara sin mayúsculas ni tildes: "fumigacion" == "Fumigación".
-const normalizar = (texto: string) =>
-  texto.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase()
+export const exito = (respuesta: any) =>
+  `Listo, quedó registrado.${respuesta?.costoTotal != null ? ` Costo total: ${pesos(Math.round(respuesta.costoTotal))}.` : ''}`
 
 const fechaLarga = (iso: string) => iso.split('-').reverse().join('/')
-
-export type Resolucion =
-  | { ok: true; cuerpo: object; resumen: string }
-  | { ok: false; mensaje: string } // falta algo o no existe: el Agrobot lo dice y pide que se aclare
 
 export async function resolver(argumentos: Record<string, unknown>): Promise<Resolucion> {
   const em = orm.em.fork()
@@ -123,6 +101,8 @@ export async function resolver(argumentos: Record<string, unknown>): Promise<Res
 
   return {
     ok: true,
+    metodo: 'POST',
+    endpoint: '/api/mantenimientos',
     cuerpo: {
       loteSemillaCampaniaId: cultivo.id,
       laborId: labor.id,

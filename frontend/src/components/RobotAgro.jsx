@@ -7,6 +7,9 @@ import * as THREE from 'three'
 // Se carga lazy desde Chatbot.jsx, así three y fiber quedan fuera del bundle inicial.
 // activo: false pausa el render loop (chat cerrado). reaccion: un número que cambia en cada mensaje enviado.
 // reducido: prefers-reduced-motion; deja al robot quieto y solo ilumina los ojos al reaccionar.
+// transaccional: en modo transaccional saca un portapapeles y lo sostiene; lo guarda al volver a asistente.
+// anotacion: número que cambia cuando el Agrobot arma un borrador (anota con el lápiz).
+// confirmacion: número que cambia cuando una carga se confirmó (aparece un tilde en el portapapeles).
 
 // Los colores salen de los tokens de tokens.css (se leen del DOM para respetar el tema activo).
 const TOKENS = {
@@ -27,7 +30,7 @@ function leerColores(elemento) {
   )
 }
 
-export default function RobotAgro({ activo, reaccion, reducido }) {
+export default function RobotAgro({ activo, reaccion, reducido, transaccional = false, anotacion = 0, confirmacion = 0 }) {
   const contenedor = useRef(null)
   const [colores, setColores] = useState(null)
 
@@ -45,7 +48,14 @@ export default function RobotAgro({ activo, reaccion, reducido }) {
           gl={{ antialias: true, alpha: true, powerPreference: 'low-power' }}
           camera={{ position: [0, 0.15, 5.6], fov: 35 }}
         >
-          <Escena colores={colores} reaccion={reaccion} reducido={reducido} />
+          <Escena
+            colores={colores}
+            reaccion={reaccion}
+            reducido={reducido}
+            transaccional={transaccional}
+            anotacion={anotacion}
+            confirmacion={confirmacion}
+          />
         </Canvas>
       )}
     </div>
@@ -61,7 +71,18 @@ function crearFormaHoja() {
   return forma
 }
 
-function Escena({ colores, reaccion, reducido }) {
+// Curva con un pequeño rebote al final (para que el portapapeles "caiga" en la mano).
+const conRebote = (x) => {
+  const c = 1.7
+  return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2)
+}
+
+// Posición del portapapeles guardado (detrás del cuerpo, chico) y en la mano (al frente, a la izquierda).
+const GUARDADO = { pos: new THREE.Vector3(-0.2, -0.7, -0.45), rotY: -Math.PI, escala: 0.25 }
+const EN_MANO = { pos: new THREE.Vector3(-0.26, -0.8, 0.6), rotY: 0.32, escala: 1 }
+const RENGLONES = [0.13, 0.03, -0.07, -0.17]
+
+function Escena({ colores, reaccion, reducido, transaccional, anotacion, confirmacion }) {
   const raiz = useRef(null)
   const cabeza = useRef(null)
   const brote = useRef(null)
@@ -69,12 +90,21 @@ function Escena({ colores, reaccion, reducido }) {
   const brazoIzq = useRef(null)
   const ojos = useRef([])
   const sombra = useRef(null)
+  const portapapeles = useRef(null)
+  const lapiz = useRef(null)
+  const renglones = useRef([])
+  const tilde = useRef(null)
 
   // Mouse en coordenadas normalizadas (-1..1) de toda la ventana, no solo del canvas.
   const mouse = useRef({ x: 0, y: 0 })
   const inicioReaccion = useRef(-10)
   const proximoParpadeo = useRef(2)
   const reloj = useRef(0)
+  const salida = useRef(transaccional ? 1 : 0) // 0 = guardado, 1 = en la mano
+  const inicioCambio = useRef(-10)
+  const inicioAnotacion = useRef(-10)
+  const inicioTilde = useRef(-10)
+  const primerRender = useRef(true)
 
   const materiales = useMemo(() => {
     const estandar = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.05, ...extra })
@@ -88,6 +118,11 @@ function Escena({ colores, reaccion, reducido }) {
       hoja: estandar(colores.hoja, { side: THREE.DoubleSide, roughness: 0.55 }),
       tallo: estandar(colores.tallo),
       sombra: new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.22, depthWrite: false }),
+      tabla: estandar(colores.acento, { roughness: 0.6 }),
+      papel: estandar('#ffffff', { roughness: 0.9 }),
+      tinta: estandar(colores.visor, { roughness: 0.8 }),
+      metal: estandar(colores.visor, { roughness: 0.25, metalness: 0.6 }),
+      lapiz: estandar(colores.sombrero, { roughness: 0.5 }),
     }
   }, [colores])
 
@@ -107,6 +142,23 @@ function Escena({ colores, reaccion, reducido }) {
     if (reaccion > 0) inicioReaccion.current = reloj.current
   }, [reaccion])
 
+  // Cambio de modo: salto + el portapapeles sale o se guarda.
+  useEffect(() => {
+    if (primerRender.current) {
+      primerRender.current = false
+      return
+    }
+    inicioCambio.current = reloj.current
+  }, [transaccional])
+
+  // Borrador armado: anota en el portapapeles. Carga confirmada: aparece el tilde.
+  useEffect(() => {
+    if (anotacion > 0) inicioAnotacion.current = reloj.current
+  }, [anotacion])
+  useEffect(() => {
+    if (confirmacion > 0) inicioTilde.current = reloj.current
+  }, [confirmacion])
+
   // Al desmontar: fiber libera solo las geometrías declaradas en JSX y el renderer (dispose + forceContextLoss).
   // Los materiales son compartidos (se pasan por prop), así que esos los liberamos acá.
   useEffect(() => {
@@ -119,10 +171,49 @@ function Escena({ colores, reaccion, reducido }) {
     reloj.current += Math.min(delta, 0.1)
     const t = reloj.current
     const r = t - inicioReaccion.current // segundos desde el último mensaje
+    const c = t - inicioCambio.current // segundos desde el último cambio de modo
+    const a = t - inicioAnotacion.current // segundos desde que armó un borrador
 
-    // Flotación suave + salto al reaccionar
+    // Portapapeles: sale en ~0.7 s con un giro y un rebote; se guarda más rápido.
+    const objetivo = transaccional ? 1 : 0
+    if (reducido) salida.current = objetivo
+    else {
+      const paso = delta / (transaccional ? 0.7 : 0.45)
+      salida.current = transaccional ? Math.min(1, salida.current + paso) : Math.max(0, salida.current - paso)
+    }
+    const s = salida.current
+    const sMovida = transaccional ? conRebote(s) : s * s
+    if (portapapeles.current) {
+      portapapeles.current.visible = s > 0.01
+      portapapeles.current.position.lerpVectors(GUARDADO.pos, EN_MANO.pos, sMovida)
+      portapapeles.current.rotation.y = THREE.MathUtils.lerp(GUARDADO.rotY, EN_MANO.rotY, Math.min(1, sMovida))
+      portapapeles.current.rotation.x = -0.18 + (reducido ? 0 : Math.sin(t * 1.6 + 0.5) * 0.03)
+      const escala = THREE.MathUtils.lerp(GUARDADO.escala, EN_MANO.escala, Math.min(1, sMovida))
+      portapapeles.current.scale.setScalar(escala)
+    }
+
+    // Renglones: al armar un borrador se escriben uno por uno (0.35 s cada uno).
+    renglones.current.forEach((renglon, i) => {
+      if (!renglon) return
+      const avance = reducido ? 1 : THREE.MathUtils.clamp((a - i * 0.35) / 0.35, 0, 1)
+      const visible = inicioAnotacion.current > -10 ? avance : 1
+      renglon.scale.x = Math.max(0.001, visible * (i === RENGLONES.length - 1 ? 0.55 : 1))
+    })
+
+    // Tilde de confirmación: aparece con un rebote y queda hasta la próxima anotación.
+    if (tilde.current) {
+      const d = t - inicioTilde.current
+      const vigente = inicioTilde.current > inicioAnotacion.current && d >= 0
+      const escalaTilde = !vigente ? 0 : reducido ? 1 : conRebote(Math.min(1, d / 0.45))
+      tilde.current.visible = escalaTilde > 0.01
+      tilde.current.scale.setScalar(Math.max(0.001, escalaTilde))
+    }
+
+    // Flotación suave + salto al reaccionar o al cambiar de modo
     const flotacion = reducido ? 0 : Math.sin(t * 1.6) * 0.07
-    const salto = !reducido && r >= 0 && r < 0.6 ? Math.sin((r / 0.6) * Math.PI) * 0.35 : 0
+    const salto =
+      (!reducido && r >= 0 && r < 0.6 ? Math.sin((r / 0.6) * Math.PI) * 0.35 : 0) +
+      (!reducido && c >= 0 && c < 0.5 ? Math.sin((c / 0.5) * Math.PI) * 0.22 : 0)
     if (raiz.current) {
       raiz.current.position.y = flotacion + salto
       raiz.current.rotation.y = reducido ? 0 : Math.sin(t * 0.5) * 0.08
@@ -133,10 +224,11 @@ function Escena({ colores, reaccion, reducido }) {
       sombra.current.material.opacity = 0.22 * escala
     }
 
-    // Cabeza siguiendo al mouse, con suavizado
+    // Cabeza siguiendo al mouse, con suavizado. Mientras anota, mira el portapapeles.
+    const anotando = transaccional && a >= 0 && a < 1.6
     if (cabeza.current) {
-      const objetivoY = reducido ? 0 : mouse.current.x * 0.45
-      const objetivoX = reducido ? 0 : mouse.current.y * 0.25
+      const objetivoY = reducido ? 0 : anotando ? -0.35 : mouse.current.x * 0.45
+      const objetivoX = reducido ? 0 : anotando ? 0.3 : mouse.current.y * 0.25
       cabeza.current.rotation.y = THREE.MathUtils.damp(cabeza.current.rotation.y, objetivoY, 6, delta)
       cabeza.current.rotation.x = THREE.MathUtils.damp(cabeza.current.rotation.x, objetivoX, 6, delta)
     }
@@ -147,15 +239,31 @@ function Escena({ colores, reaccion, reducido }) {
       brote.current.rotation.x = reducido ? 0 : Math.sin(t * 1.3 + 1) * 0.08
     }
 
-    // Brazos: balanceo leve y saludo con el derecho al reaccionar
-    if (brazoIzq.current) brazoIzq.current.rotation.z = reducido ? 0.15 : 0.15 + Math.sin(t * 1.6) * 0.05
+    // Brazos: balanceo leve y saludo con el derecho al reaccionar.
+    // Con el portapapeles, el izquierdo lo sostiene adelante y el derecho escribe con el lápiz.
+    const sostener = Math.min(1, sMovida)
+    if (brazoIzq.current) {
+      const reposo = reducido ? 0.15 : 0.15 + Math.sin(t * 1.6) * 0.05
+      brazoIzq.current.rotation.z = THREE.MathUtils.lerp(reposo, -0.2, sostener)
+      brazoIzq.current.rotation.x = THREE.MathUtils.lerp(0, -1.05, sostener)
+    }
     if (brazoDer.current) {
       let giro = reducido ? -0.15 : -0.15 - Math.sin(t * 1.6) * 0.05
-      if (!reducido && r >= 0 && r < 1.4) {
+      let adelante = 0
+      if (anotando && !reducido) {
+        const entrada = Math.sin(Math.min(a / 1.6, 1) * Math.PI) // va al papel y vuelve
+        giro = THREE.MathUtils.lerp(giro, -0.5 + Math.sin(a * 22) * 0.06, entrada)
+        adelante = THREE.MathUtils.lerp(0, -1.3 + Math.sin(a * 17) * 0.05, entrada)
+      } else if (!reducido && r >= 0 && r < 1.4 && !transaccional) {
         const subida = Math.sin(Math.min(r / 1.4, 1) * Math.PI) // sube y baja
         giro = THREE.MathUtils.lerp(giro, -2.5 + Math.sin(r * 14) * 0.3, subida)
       }
       brazoDer.current.rotation.z = giro
+      brazoDer.current.rotation.x = adelante
+    }
+    if (lapiz.current) {
+      lapiz.current.visible = s > 0.5
+      lapiz.current.scale.setScalar(Math.max(0.001, THREE.MathUtils.clamp((s - 0.5) * 2, 0, 1)))
     }
 
     // Parpadeo cada 2-5 s y ojos que se iluminan al reaccionar
@@ -213,6 +321,53 @@ function Escena({ colores, reaccion, reducido }) {
           <mesh position={[0.06, -0.52, 0]} material={materiales.acento}>
             <sphereGeometry args={[0.11, 20, 16]} />
           </mesh>
+          {/* Lápiz (solo en modo transaccional) */}
+          <group ref={lapiz} position={[0.06, -0.56, 0.06]} rotation={[0.3, 0, 0.9]} visible={false}>
+            <mesh material={materiales.lapiz}>
+              <cylinderGeometry args={[0.025, 0.025, 0.26, 12]} />
+            </mesh>
+            <mesh position={[0, -0.15, 0]} material={materiales.tinta}>
+              <coneGeometry args={[0.025, 0.05, 12]} />
+            </mesh>
+          </group>
+        </group>
+
+        {/* Portapapeles del modo transaccional */}
+        <group ref={portapapeles} visible={false}>
+          <mesh material={materiales.tabla}>
+            <boxGeometry args={[0.5, 0.64, 0.03]} />
+          </mesh>
+          <mesh position={[0, 0, 0.017]} material={materiales.papel}>
+            <boxGeometry args={[0.42, 0.54, 0.006]} />
+          </mesh>
+          <mesh position={[0, 0.31, 0.03]} material={materiales.metal}>
+            <boxGeometry args={[0.2, 0.07, 0.04]} />
+          </mesh>
+          {RENGLONES.map((y, i) => (
+            <group
+              key={y}
+              ref={(el) => {
+                renglones.current[i] = el
+              }}
+              position={[-0.16, y, 0.022]}
+            >
+              <mesh position={[0.16, 0, 0]} material={materiales.tinta}>
+                <boxGeometry args={[0.32, 0.022, 0.004]} />
+              </mesh>
+            </group>
+          ))}
+          {/* Tilde: se ve cuando una carga se confirmó */}
+          <group ref={tilde} position={[0.15, -0.19, 0.03]} visible={false}>
+            <mesh material={materiales.tinta}>
+              <circleGeometry args={[0.1, 28]} />
+            </mesh>
+            <mesh position={[-0.04, -0.01, 0.002]} rotation-z={-Math.PI / 4} material={materiales.ojos}>
+              <boxGeometry args={[0.06, 0.022, 0.004]} />
+            </mesh>
+            <mesh position={[0.015, 0.012, 0.002]} rotation-z={Math.PI / 3.4} material={materiales.ojos}>
+              <boxGeometry args={[0.11, 0.022, 0.004]} />
+            </mesh>
+          </group>
         </group>
 
         {/* Cuello */}

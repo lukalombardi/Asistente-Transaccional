@@ -198,6 +198,60 @@
 .ac-chat__enviar:focus-visible { outline: 2px solid var(--steel); outline-offset: 2px; }
 .ac-chat__enviar[disabled] { opacity: .4; cursor: not-allowed; }
 
+/* Modo asistente / transaccional */
+.ac-chat__modos { flex: 0 0 auto; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3) 0; border-top: 1.5px solid var(--line-cream); }
+.ac-chat__modos + .ac-chat__form, .ac-chat__aviso + .ac-chat__form { border-top: 0; }
+.ac-chat__modo-texto { font: 600 13px/1 var(--font-sans); color: var(--ink-muted); }
+
+/* Interruptor estilo vidrio (liquid glass): pista translúcida con brillo interno
+   y una perilla de vidrio que se desliza entre los dos íconos. */
+.ac-chat__switch { --switch-ancho: 76px; --switch-alto: 36px; --switch-pad: 3px; --switch-perilla: calc(var(--switch-alto) - 2 * var(--switch-pad));
+  position: relative; flex: 0 0 auto; width: var(--switch-ancho); height: var(--switch-alto); padding: 0; border-radius: 999px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 10%, transparent), color-mix(in srgb, var(--ink) 4%, transparent));
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ink) 18%, transparent), inset 0 -1px 0 rgba(255, 255, 255, .7);
+  backdrop-filter: blur(10px) saturate(160%); -webkit-backdrop-filter: blur(10px) saturate(160%);
+  transition: background .3s ease, border-color .3s ease; }
+.ac-chat__switch:focus-visible { outline: 2px solid var(--steel); outline-offset: 3px; }
+.ac-chat__switch[disabled] { opacity: .45; cursor: not-allowed; }
+
+.ac-chat__switch-perilla { position: absolute; top: var(--switch-pad); left: var(--switch-pad); width: var(--switch-perilla); height: var(--switch-perilla); border-radius: 50%;
+  background: radial-gradient(120% 120% at 30% 20%, rgba(255, 255, 255, .95), rgba(255, 255, 255, .55) 55%, rgba(255, 255, 255, .35));
+  border: 1px solid rgba(255, 255, 255, .8);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--ink) 25%, transparent), inset 0 1px 1px rgba(255, 255, 255, .9), inset 0 -2px 4px color-mix(in srgb, var(--ink) 10%, transparent);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  transition: transform .38s cubic-bezier(.34, 1.4, .64, 1), background .3s ease; }
+
+.ac-chat__switch-icono { position: absolute; top: 50%; width: var(--switch-perilla); height: var(--switch-perilla); display: grid; place-items: center;
+  transform: translateY(-50%); color: var(--ink-muted); transition: color .25s ease, opacity .25s ease; pointer-events: none; }
+.ac-chat__switch-icono--asistente { left: var(--switch-pad); color: var(--ink); }
+.ac-chat__switch-icono--transaccional { right: var(--switch-pad); opacity: .6; }
+
+/* Encendido: la perilla viaja a la derecha y la pista se tiñe de lima */
+.ac-chat__switch--on { border-color: color-mix(in srgb, var(--lime-strong) 70%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lime-strong) 55%, transparent), color-mix(in srgb, var(--lime-strong) 30%, transparent)); }
+.ac-chat__switch--on .ac-chat__switch-perilla { transform: translateX(calc(var(--switch-ancho) - var(--switch-perilla) - 2 * var(--switch-pad) - 2px)); }
+.ac-chat__switch--on .ac-chat__switch-icono--asistente { color: var(--ink-muted); opacity: .6; }
+.ac-chat__switch--on .ac-chat__switch-icono--transaccional { color: var(--ink); opacity: 1; }
+.ac-chat__switch:active:not([disabled]) .ac-chat__switch-perilla { width: calc(var(--switch-perilla) + 6px); border-radius: 999px; }
+.ac-chat__switch--on:active:not([disabled]) .ac-chat__switch-perilla { transform: translateX(calc(var(--switch-ancho) - var(--switch-perilla) - 2 * var(--switch-pad) - 8px)); }
+@media (prefers-reduced-motion: reduce) { .ac-chat__switch-perilla { transition: none; } }
+
+/* En modo transaccional el panel se marca en lima: lo que digas puede terminar en una carga */
+.ac-chat__panel--transaccional { border-color: var(--lime-strong); box-shadow: 0 0 0 2px var(--lime-strong), var(--shadow-float); }
+.ac-chat__panel--transaccional .ac-chat__modo-texto { color: var(--ink); }
+.ac-chat__aviso { margin: var(--space-2) var(--space-3) 0; color: var(--ink-muted); font: 400 13px/1.4 var(--font-sans); }
+
+/* Micrófono */
+.ac-chat__microfono { flex: 0 0 auto; width: 42px; height: 42px; border-radius: 50%; cursor: pointer; display: grid; place-items: center;
+  border: 1.5px solid var(--line-cream); background: transparent; color: var(--ink); transition: background-color .15s ease, border-color .15s ease; }
+.ac-chat__microfono:hover:not([disabled]) { border-color: var(--ink); }
+.ac-chat__microfono:focus-visible { outline: 2px solid var(--steel); outline-offset: 2px; }
+.ac-chat__microfono[disabled] { opacity: .4; cursor: not-allowed; }
+.ac-chat__microfono--grabando { background: var(--danger); border-color: var(--danger); color: var(--surface-cream); animation: ac-chat-grabando 1.2s ease-in-out infinite; }
+@keyframes ac-chat-grabando { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--danger) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .ac-chat__microfono--grabando { animation: none; } }
+
 /* Mobile: el panel ocupa casi todo el ancho y sube con el teclado; el botón flotante se esconde (cierra la X) */
 @media (max-width: 640px) {
   .ac-chat { --ac-chat-fab: 54px; --ac-chat-margen: var(--space-4); } /* 54px de área táctil */

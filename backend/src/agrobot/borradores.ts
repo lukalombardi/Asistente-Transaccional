@@ -10,6 +10,7 @@ export interface Borrador {
   id: string
   usuarioId: number
   accion: string
+  metodo: 'POST' | 'PATCH'
   endpoint: string // ruta de la API real que se va a llamar
   cuerpo: object // body ya resuelto con ids
   resumen: string
