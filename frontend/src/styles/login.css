@@ -1,0 +1,100 @@
+/* AgroControl — pantalla de inicio de sesión: campo visto desde arriba, logo animado y tarjeta.
+   --logo es el tamaño del ícono y --cx/--cy su centro: el fondo se dibuja con esas mismas medidas. */
+
+.ac-login { --logo: clamp(170px, min(23vw, 42svh), 340px); --cx: 27%; --cy: 50%;
+  --fondo: color-mix(in srgb, #000 52%, var(--ink));
+  /* Estas tres tienen que coincidir con Logo3D.jsx */
+  --ciclo: 9s; /* lo que tarda la luz en cruzar la pantalla */
+  --inicio: 1.7s; /* lo que dura el armado del logo */
+  --lienzo: 1.7; /* lado del canvas del logo, en logos */
+  box-sizing: border-box; position: relative; overflow: hidden; min-height: 100svh; padding: var(--space-5) var(--space-5) var(--space-5) 44%;
+  display: grid; place-items: center; background: var(--fondo); }
+.ac-login__marca { position: absolute; top: var(--space-5); left: var(--space-6); height: 30px; width: auto; }
+
+/* ---------- Campo ---------- */
+.ac-campo, .ac-campo__luz, .ac-campo__iluminado { position: absolute; inset: 0; pointer-events: none; }
+.ac-campo { overflow: hidden; }
+.ac-campo__lotes { position: absolute; left: calc(var(--cx) + var(--campo-x) * var(--logo)); top: calc(var(--cy) + var(--campo-y) * var(--logo));
+  width: calc(var(--campo-ancho) * var(--logo)); height: calc(var(--campo-alto) * var(--logo)); }
+.ac-campo__lote--0 { fill: color-mix(in srgb, var(--forest) 9%, var(--fondo)); }
+.ac-campo__lote--1 { fill: color-mix(in srgb, var(--forest) 15%, var(--fondo)); }
+.ac-campo__lote--2 { fill: color-mix(in srgb, var(--forest) 21%, var(--fondo)); }
+.ac-campo__lote--3 { fill: color-mix(in srgb, #000 16%, var(--fondo)); }
+.ac-campo__surco { stroke: var(--lime); stroke-width: 1; opacity: .05; }
+.ac-campo__pivote circle { fill: none; stroke: var(--lime); stroke-width: 1; opacity: .07; }
+.ac-campo__pivote circle:first-child { fill: color-mix(in srgb, var(--forest) 40%, transparent); }
+.ac-campo__pivote path { stroke: var(--lime); stroke-width: 2; opacity: .16; }
+
+/* La luz: una ventana con bordes difusos que cruza la pantalla. Lo de adentro se mueve igual pero al
+   revés, así los lotes quedan quietos y solo avanza la luz. */
+.ac-campo__luz { -webkit-mask-image: linear-gradient(108deg, transparent 22%, #000 50%, transparent 78%); mask-image: linear-gradient(108deg, transparent 22%, #000 50%, transparent 78%);
+  transform: translateX(-100%); }
+.ac-campo__iluminado { transform: translateX(100%); }
+.ac-login--en-marcha .ac-campo__luz { animation: ac-luz var(--ciclo) linear var(--inicio) infinite both; }
+.ac-login--en-marcha .ac-campo__iluminado { animation: ac-luz var(--ciclo) linear var(--inicio) infinite reverse both; }
+@keyframes ac-luz { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.ac-campo__luz .ac-campo__lote--0 { fill: color-mix(in srgb, var(--lime-strong) 13%, var(--fondo)); }
+.ac-campo__luz .ac-campo__lote--1 { fill: color-mix(in srgb, var(--lime-strong) 19%, var(--fondo)); }
+.ac-campo__luz .ac-campo__lote--2 { fill: color-mix(in srgb, var(--lime-strong) 25%, var(--fondo)); }
+.ac-campo__luz .ac-campo__lote--3 { fill: color-mix(in srgb, var(--lime-strong) 8%, var(--fondo)); }
+.ac-campo__luz .ac-campo__surco { opacity: .17; }
+.ac-campo__luz .ac-campo__pivote circle { opacity: .28; }
+.ac-campo__luz .ac-campo__pivote path { opacity: .7; }
+
+/* ---------- Logo ---------- */
+.ac-logo { position: absolute; left: calc(var(--cx) - var(--logo) / 2); top: calc(var(--cy) - var(--logo) / 2); width: var(--logo); height: var(--logo); pointer-events: none; }
+/* !important: fiber le pone el tamaño y la posición en línea a su contenedor */
+.ac-logo__lienzo { position: absolute !important; inset: calc((1 - var(--lienzo)) / 2 * 100%); width: auto !important; height: auto !important; }
+/* Versión sin 3D, para navegadores sin WebGL */
+.ac-logo__pieza { --cara: var(--lime-strong); position: absolute; right: 0; width: 63%; height: 47%; border-radius: calc(var(--logo) * .07);
+  background: linear-gradient(125deg, color-mix(in srgb, #fff 45%, var(--cara)), var(--cara) 38%, color-mix(in srgb, #000 28%, var(--cara)));
+  box-shadow: 0 calc(var(--logo) * .04) 0 color-mix(in srgb, #000 55%, var(--cara)), 0 calc(var(--logo) * .09) calc(var(--logo) * .12) rgba(0, 0, 0, .5); }
+.ac-logo__pieza--barra { left: 0; width: 31%; height: 100%; }
+.ac-logo__pieza--arriba { --cara: var(--lime); top: 0; }
+.ac-logo__pieza--abajo { --cara: #2f9e6b; bottom: 0; }
+
+/* ---------- Tarjeta ---------- */
+.ac-login__tarjeta { position: relative; width: min(100%, 400px); overflow: hidden; border-radius: var(--radius-lg); }
+.ac-login__frase { margin: 0; padding: var(--space-5) var(--space-6) 28px; color: var(--surface-cream); font-size: 34px; line-height: 1.08; }
+/* Amanecer sobre el campo: del verde oscuro al amarillento. La luz entra por arriba a la derecha, lejos del texto. */
+.ac-login__frase { background: radial-gradient(130% 190% at 104% -12%, #e9f08a 0%, #bcd650 13%, #7ba637 27%, #3f7a37 43%, #17503a 62%, #08352a 82%, #06291f 100%); }
+.ac-login__form { display: grid; gap: 20px; padding: 28px var(--space-6) var(--space-6); }
+.ac-login__form .ac-input { width: 100%; min-height: 48px; }
+.ac-login__form .ac-input:focus { border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 16%, transparent); }
+.ac-login__contrasena { position: relative; display: flex; align-items: center; }
+.ac-login__contrasena .ac-input { padding-right: 84px; }
+.ac-login__ver { position: absolute; right: var(--space-2); padding: var(--space-2); border: 0; background: transparent; color: var(--ink-muted);
+  font: 600 13px var(--font-sans); cursor: pointer; }
+.ac-login__ver:focus-visible, .ac-login__recordar input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ac-login__recordar { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-muted); font-size: 14px; cursor: pointer; }
+.ac-login__recordar input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+.ac-login__error { margin: 0; color: #b3261e; font-size: 14px; line-height: 1.4; }
+.ac-login__enviar { width: 100%; min-height: 50px; font-size: 16px; }
+.ac-login__enviar:focus-visible { outline-color: var(--ink); }
+
+/* ---------- Pantallas bajas y chicas ---------- */
+@media (min-width: 761px) and (max-height: 600px) {
+  .ac-login { padding-block: var(--space-4); }
+  .ac-login__frase { padding-block: var(--space-4) 20px; font-size: 28px; }
+  .ac-login__form { gap: var(--space-4); padding-block: 20px var(--space-5); }
+  .ac-login__form .ac-input { min-height: 44px; }
+}
+
+@media (max-width: 760px) {
+  .ac-login { --logo: clamp(96px, 17svh, 150px); --cx: 50%; --cy: calc(var(--space-7) + var(--space-5) + var(--logo) * .7); /* deja lugar para que suba la barra */
+    padding: calc(var(--space-7) + var(--space-5) * 2 + var(--logo) * 1.2) var(--space-4) var(--space-5); place-items: start center; }
+  .ac-login__marca { left: 50%; transform: translateX(-50%); }
+  .ac-login__frase { padding: 20px var(--space-5) var(--space-5); font-size: 30px; }
+  .ac-login__form { padding: var(--space-5); }
+}
+
+/* Pantallas altas: con la luz en diagonal se vería el borde de la ventana; va derecha */
+@media (max-aspect-ratio: 5/4) {
+  .ac-campo__luz { -webkit-mask-image: linear-gradient(90deg, transparent, #000 50%, transparent); mask-image: linear-gradient(90deg, transparent, #000 50%, transparent); }
+}
+
+/* Sin movimiento: el logo ya armado y una luz fija sobre él */
+@media (prefers-reduced-motion: reduce) {
+  .ac-login .ac-campo__luz { animation: none; transform: translateX(-20%); }
+  .ac-login .ac-campo__iluminado { animation: none; transform: translateX(20%); }
+}
